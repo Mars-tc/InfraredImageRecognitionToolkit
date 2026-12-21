@@ -28,6 +28,8 @@
 | F19 | 分析结果一键存入台账、批量解析结果批量入库 | 分析页「存入台账」/ 批量页「批量入库」 |
 | F20 | 台账 CSV 导入 / 导出（Excel 可直接编辑） | 台账页「导出 CSV / 导入 CSV」 |
 | F21 | Word 报告可选附缺陷图片（原图存在时自动嵌入） | 台账勾选 → 报告对话框「附缺陷图片」 |
+| — | 内置使用手册、常见问题、快捷键与首次分步引导 | 顶栏「使用帮助」；首次启动自动引导，可随时重播 |
+| — | 本机使用统计与操作日志：启动/导入/分析/入库/导出、14 天趋势、分类筛选、清空日志 | 顶栏「使用情况」 |
 
 > F13（MSX 融合）与 F17（AI 识别）按计划留待后续；F9 的交付构建流水线已就绪，目标机安装验收待补。
 >
@@ -100,25 +102,27 @@ UOS20 内网机的安装包由 **GitHub Actions** 在 Debian 10 容器中按 amd
 
 ## 数据落盘位置
 
-- 巡检台账：`~/.local/share/ir-inspection-tool/ledger.db`（Windows：`%APPDATA%`）
+- 巡检台账与使用日志：`~/.local/share/com.ir-inspection.tool/ledger.db`（Windows：`%APPDATA%\com.ir-inspection.tool\ledger.db`）
 - 阈值配置：应用配置目录 `thresholds.json`
+- 新手引导已读标记：当前 WebView 的 localStorage；使用日志与台账共用 SQLite，但清空使用日志不会影响台账。统计不区分使用人、不上传网络，也不主动保存完整图片或报告路径。
 
 ## 目录结构
 
 ```
 ├── src/                    # Vue3 前端
-│   ├── api/tauri.js        # 25 个 Tauri IPC 命令封装
-│   ├── stores/             # pinia（6 个）：image/roi/batch/ledger/settings/view
-│   ├── utils/              # palettes（调色板 LUT）/ defects / format /
+│   ├── api/tauri.js        # 29 个 Tauri IPC 命令封装
+│   ├── stores/             # pinia（7 个）：image/roi/batch/ledger/settings/view/usage
+│   ├── utils/              # palettes（调色板 LUT）/ defects / format / usage / helpProgress /
 │   │                       # mapProjection（GPS 投影）/ roiShape（形状换算）/ tempMarks（极值/测点标注）/
 │   │                       # ledgerDraft（入库草稿）
 │   ├── components/         # AnalysisView/CanvasView/ColorScale/RoiPanel/MetaPanel/
 │   │                       # BatchPanel/MapView/LedgerPanel/ReportDialog/SettingsDialog/
+│   │                       # HelpCenter/GuideTour/UsagePanel/
 │   │                       # RoiCharts/LedgerSaveDialog/BatchLedgerDialog
-│   └── App.vue             # 图像分析 / 批量处理 / 巡检台账 三视图
+│   └── App.vue             # 图像分析 / 批量处理 / 巡检台账 / 使用情况 四视图与帮助入口
 ├── src-tauri/              # Rust 后端
 │   ├── src/
-│   │   ├── main.rs         # 命令注册（25 个）+ 配置初始化
+│   │   ├── main.rs         # 命令注册（29 个）+ 配置初始化与启动记录
 │   │   ├── lib.rs          # 模块导出（主 crate 与 backend-tests 共用）
 │   │   ├── commands.rs     # Tauri command 实现
 │   │   ├── thermal.rs      # R-JPEG 解析 + EXIF/XMP（thermal crate + 大疆适配）
@@ -133,6 +137,7 @@ UOS20 内网机的安装包由 **GitHub Actions** 在 Debian 10 容器中按 amd
 │   │   ├── report.rs       # docx 缺陷报告（F16，可附缺陷图片）
 │   │   ├── batch.rs        # 文件夹批量解析（F14）
 │   │   ├── settings.rs     # 阈值持久化（F12）
+│   │   ├── usage.rs        # 本机使用事件、汇总与 14 天趋势
 │   │   ├── utils.rs        # base64 / 等级名等通用函数
 │   │   ├── error.rs        # 错误类型
 │   │   └── bin/dump_temps.rs  # 真实样本温度矩阵导出
@@ -142,7 +147,7 @@ UOS20 内网机的安装包由 **GitHub Actions** 在 Debian 10 容器中按 amd
 ├── scripts/                # run-tests.mjs（统一测试入口）/ build-local.mjs（本机构建入口）/
 │                           # check-e2e.mjs（IPC 契约核查）/ verify-sample.mjs（样本基线）/
 │                           # e2e-cdp.mjs（mock 验收）等
-├── tests/                  # 7 个前端逻辑测试文件
+├── tests/                  # 8 个前端逻辑测试文件
 ├── packaging/README.md     # 交付构建与内网安装指引
 ├── .github/workflows/      # build-uos20.yml（UOS20 交付构建流水线）
 └── e2e/                    # sample.json（真实样本温度矩阵）/ mock-app.png

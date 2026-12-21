@@ -231,6 +231,26 @@ export function exportReport(ids, path, inspector, date, org, withImages = false
   return safeInvoke('export_report', { ids, path, inspector, date, org, withImages })
 }
 
+/** 记录界面关键使用动作（事件类型由后端白名单校验） */
+export function usageRecord(eventType, detail = '', quantity = 1) {
+  return safeInvoke('usage_record', { eventType, detail, quantity })
+}
+
+/** 使用概览与近 14 天活跃趋势 */
+export function usageSummary() {
+  return safeInvoke('usage_summary')
+}
+
+/** 分页查询使用日志；category 为空、days 为 null 表示不筛选 */
+export function usageQuery(category = '', days = null, limit = 50, offset = 0) {
+  return safeInvoke('usage_query', { category, days, limit, offset })
+}
+
+/** 清空使用日志（不影响巡检台账） */
+export function usageClear() {
+  return safeInvoke('usage_clear')
+}
+
 /** base64 -> Float32Array（小端） */
 export function base64ToFloat32(b64) {
   const bin = atob(b64)

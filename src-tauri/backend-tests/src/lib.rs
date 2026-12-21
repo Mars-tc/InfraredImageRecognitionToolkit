@@ -48,6 +48,8 @@ pub mod report;
 pub mod batch;
 #[path = "../../src/thumbnail.rs"]
 pub mod thumbnail;
+#[path = "../../src/usage.rs"]
+pub mod usage;
 
 #[cfg(test)]
 mod pipeline_tests {

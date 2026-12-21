@@ -126,7 +126,7 @@ async function onExportPng() {
 <template>
   <div class="analysis-view">
     <div class="toolbar">
-      <el-button type="primary" :icon="'FolderOpened'" @click="onImport">导入辐射原图</el-button>
+      <el-button type="primary" :icon="'FolderOpened'" data-guide="import-image" @click="onImport">导入辐射原图</el-button>
       <el-button :icon="'Download'" :disabled="!store.hasImage" @click="onExportCsv">导出 CSV</el-button>
       <el-button :icon="'Picture'" :disabled="!store.hasImage" @click="onExportPng">导出标注图</el-button>
       <el-button :icon="'Notebook'" :disabled="!store.hasImage" @click="ledgerOpen = true">存入台账</el-button>
@@ -144,6 +144,7 @@ async function onExportPng() {
     <div class="analysis-body">
       <div
         class="canvas-area"
+        data-guide="canvas-tools"
         :class="{ dragging }"
         @dragover.prevent="dragging = true"
         @dragleave.prevent="dragging = false"

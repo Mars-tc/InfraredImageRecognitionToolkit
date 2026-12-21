@@ -8,6 +8,7 @@ const { useRoiStore, ROI_COLORS } = await import('../src/stores/roi.js')
 const { useSettingsStore } = await import('../src/stores/settings.js')
 const { useImageStore } = await import('../src/stores/image.js')
 const { useLedgerStore } = await import('../src/stores/ledger.js')
+const { useUsageStore } = await import('../src/stores/usage.js')
 
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
@@ -38,8 +39,11 @@ test('ROI：新增后回填统计与定级', async () => {
   assert.deepEqual(roi.stats, { max: 75, min: 70, avg: 72.5, delta_t: 5, count: 10 })
   assert.equal(roi.verdict.level, 1)
   assert.equal(roi.error, '')
-  assert.equal(mock.calls[0].cmd, 'roi_stats')
-  assert.deepEqual(mock.calls[0].shape, { kind: 'rect', x: 0, y: 0, w: 10, h: 10 })
+  const statsCall = mock.calls.find((c) => c.cmd === 'roi_stats')
+  assert.deepEqual(statsCall.shape, { kind: 'rect', x: 0, y: 0, w: 10, h: 10 })
+  const usageCall = mock.calls.find((c) => c.cmd === 'usage_record')
+  assert.equal(usageCall.eventType, 'roi_create')
+  assert.equal(usageCall.quantity, 1)
 })
 
 test('ROI：统计失败时记录错误并清空旧结果', async () => {
@@ -353,4 +357,65 @@ test('视图 store：openInAnalysis 加载原图并切回分析页', async () =>
   assert.equal(view.activeView, 'analysis')
   assert.ok(mock.calls.some((c) => c.cmd === 'load_image' && c.path === '/tmp/map.jpg'))
   assert.equal(useImageStore().hasImage, true)
+})
+
+test('使用情况 store：概览、筛选、分页与清空', async () => {
+  const summary = {
+    app_starts: 3,
+    images_imported: 8,
+    daily: [{ date: '2026-12-15', count: 2 }]
+  }
+  const page = {
+    items: [{ id: 1, event_type: 'app_started', category: 'system' }],
+    total: 1
+  }
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'usage_summary') return summary
+    if (msg.cmd === 'usage_query') return page
+    if (msg.cmd === 'usage_clear') return 1
+    return null
+  })
+  const store = useUsageStore()
+  await store.refresh()
+  assert.equal(store.summary.app_starts, 3)
+  assert.equal(store.summary.images_imported, 8)
+  assert.equal(store.summary.daily.length, 14)
+  assert.equal(store.records.length, 1)
+  assert.equal(store.total, 1)
+  assert.equal(store.loading, false)
+
+  await store.setFilter('analysis', 7)
+  const query = mock.calls.filter((c) => c.cmd === 'usage_query').at(-1)
+  assert.equal(query.category, 'analysis')
+  assert.equal(query.days, 7)
+  assert.equal(query.limit, 50)
+  assert.equal(query.offset, 0)
+  assert.equal(store.page, 1)
+
+  await store.setFilter('analysis', '')
+  assert.equal(store.category, 'analysis')
+  assert.equal(store.days, null)
+
+  await store.setPage(2)
+  const second = mock.calls.filter((c) => c.cmd === 'usage_query').at(-1)
+  assert.equal(second.offset, 50)
+
+  const removed = await store.clear()
+  assert.equal(removed, 1)
+  assert.equal(mock.calls.some((c) => c.cmd === 'usage_clear'), true)
+  assert.equal(store.page, 1)
+})
+
+test('使用情况 store：单个请求失败保留已有数据并显示错误', async () => {
+  const store = useUsageStore()
+  store.records = [{ id: 99 }]
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'usage_summary') return { app_starts: 1 }
+    if (msg.cmd === 'usage_query') throw '查询失败'
+    return null
+  })
+  await store.refresh()
+  assert.equal(store.summary.app_starts, 1)
+  assert.equal(store.error, '查询失败')
+  assert.equal(store.loading, false)
 })

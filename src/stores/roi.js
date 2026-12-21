@@ -6,6 +6,15 @@ import * as api from '../api/tauri.js'
 let seq = 0
 const nextId = () => `roi_${Date.now().toString(36)}_${seq++}`
 
+// 使用统计是辅助功能：记录失败只写控制台，不得影响 ROI 绘制与测温。
+function recordAction(eventType, detail) {
+  Promise.resolve()
+    .then(() => api.usageRecord(eventType, detail, 1))
+    .catch((e) => {
+      console.warn('使用记录写入失败', e)
+    })
+}
+
 export const ROI_COLORS = ['#00A650', '#5B8DEF', '#F2B705', '#E02020', '#9B59B6', '#00BCD4']
 
 export const useRoiStore = defineStore('roi', () => {
@@ -28,6 +37,7 @@ export const useRoiStore = defineStore('roi', () => {
       y: Math.floor(y)
     }
     spots.value.push(spot)
+    recordAction('spot_add', `(${spot.x}, ${spot.y})`)
     return spot
   }
 
@@ -59,6 +69,7 @@ export const useRoiStore = defineStore('roi', () => {
     }
     rois.value.push(roi)
     selectedId.value = roi.id
+    recordAction('roi_create', `${kind}:${roi.label}`)
     refreshStats(roi.id)
     return roi
   }

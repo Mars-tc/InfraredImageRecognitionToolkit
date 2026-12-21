@@ -1,4 +1,4 @@
-// 顶层视图状态：地图弹窗「在图像分析中打开」需要跨组件切换视图
+// 顶层视图状态：地图跳转、使用情况页与新手引导切换
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useImageStore } from './image.js'

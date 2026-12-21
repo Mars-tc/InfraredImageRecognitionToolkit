@@ -67,7 +67,18 @@ test('IPC 封装的命令名与参数映射（对照 main.rs）', async () => {
       () => api.exportReport([1], '/tmp/r.docx', '张三', '2026-11-04', '班组', true),
       'export_report',
       { ids: [1], path: '/tmp/r.docx', inspector: '张三', date: '2026-11-04', org: '班组', withImages: true }
-    ]
+    ],
+    [
+      () => api.usageRecord('roi_create', '矩形 ROI-1', 1),
+      'usage_record',
+      { eventType: 'roi_create', detail: '矩形 ROI-1', quantity: 1 }
+    ],
+    [
+      () => api.usageQuery('analysis', 7, 50, 0),
+      'usage_query',
+      { category: 'analysis', days: 7, limit: 50, offset: 0 }
+    ],
+    [() => api.usageClear(), 'usage_clear', {}]
   ]
 
   // getTemps 需要合法的 base64 响应才能完成解码
@@ -88,7 +99,8 @@ test('IPC 封装的命令名与参数映射（对照 main.rs）', async () => {
     [() => api.getDimensions(), 'get_dimensions'],
     [() => api.getSettings(), 'get_settings'],
     [() => api.imageExtrema(), 'image_extrema'],
-    [() => api.ledgerStats(), 'ledger_stats']
+    [() => api.ledgerStats(), 'ledger_stats'],
+    [() => api.usageSummary(), 'usage_summary']
   ]) {
     const before = mock.calls.length
     await call()

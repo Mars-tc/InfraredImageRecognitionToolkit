@@ -76,7 +76,7 @@ function saveRow(row) {
 
 <template>
   <div class="ledger-panel">
-    <div class="ledger-toolbar">
+    <div class="ledger-toolbar" data-guide="ledger-panel">
       <el-input
         v-model="kwInput"
         placeholder="杆塔号 / 设备 / 备注"

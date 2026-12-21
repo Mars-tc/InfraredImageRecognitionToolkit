@@ -19,6 +19,7 @@ use crate::export::{self, RoiOverlay};
 use crate::roi::{self, RoiShape};
 use crate::settings::Thresholds;
 use crate::thermal::{self, ImageMeta, LoadedImage};
+use crate::usage::{self, UsagePage, UsageSummary};
 
 /// 应用全局状态：当前加载的辐射图片会话 + 缺陷阈值 + 台账数据库
 pub struct AppState {
@@ -61,6 +62,19 @@ impl AppState {
     }
 }
 
+/// 业务成功后的使用记录一律尽力写入：日志失败不能反向影响主业务。
+pub fn record_usage(state: &AppState, event_type: &str, detail: &str, quantity: i64) {
+    let _ = state.with_db(|conn| usage::record(conn, event_type, detail, quantity).map(|_| ()));
+}
+
+/// 只提取文件名作为日志摘要，避免把完整内网路径写入使用记录。
+fn path_file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// F1：加载辐射原图（FLIR / 大疆 R-JPEG）
 #[tauri::command]
 pub fn load_image(
@@ -71,6 +85,7 @@ pub fn load_image(
     let img = thermal::load_rad_image(&path, distance)?;
     let meta = img.meta.clone();
     *state.image.lock().unwrap() = Some(img);
+    record_usage(&state, "image_import", &path_file_name(&path), 1);
     Ok(meta)
 }
 
@@ -200,6 +215,7 @@ pub fn set_settings(
         crate::settings::save(&p, &t)?;
     }
     *state.thresholds.lock().unwrap() = t.clone();
+    record_usage(&state, "settings_save", "缺陷阈值", 1);
     Ok(t)
 }
 
@@ -222,6 +238,7 @@ pub async fn batch_parse(
     app: tauri::AppHandle,
 ) -> AppResult<BatchSummary> {
     let thresholds = state.thresholds.lock().unwrap().clone();
+    let db_path = state.db_path.lock().unwrap().clone();
     let dir_path = std::path::PathBuf::from(&dir);
     // 扫描 + 逐张解析整体放进阻塞线程，避免长任务占住 async 运行时
     tauri::async_runtime::spawn_blocking(move || -> AppResult<BatchSummary> {
@@ -246,12 +263,23 @@ pub async fn batch_parse(
                 }),
             );
         });
-        Ok(BatchSummary {
+        let summary = BatchSummary {
             total,
             ok: items.len(),
             skipped,
             items,
-        })
+        };
+        // 阻塞任务不持有 State；使用独立连接写入，避免跨线程借用 Tauri 状态。
+        if let Some(path) = db_path {
+            if let Ok(conn) = db::open(&path) {
+                let detail = dir_path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "批量文件夹".to_string());
+                let _ = usage::record(&conn, "batch_parse", &detail, summary.ok as i64);
+            }
+        }
+        Ok(summary)
     })
     .await
     .map_err(|e| format!("任务执行失败：{e}"))?
@@ -262,7 +290,10 @@ pub async fn batch_parse(
 pub fn export_csv(path: String, state: State<'_, AppState>) -> AppResult<usize> {
     let guard = state.image.lock().unwrap();
     let img = guard.as_ref().ok_or_else(|| "尚未加载图片".to_string())?;
-    export::export_csv(&img.temps, img.width, img.height, std::path::Path::new(&path))
+    let count = export::export_csv(&img.temps, img.width, img.height, std::path::Path::new(&path))?;
+    drop(guard);
+    record_usage(&state, "export_csv", &path_file_name(&path), 1);
+    Ok(count)
 }
 
 /// F14：批量解析结果导出 CSV
@@ -272,8 +303,9 @@ pub fn export_batch_csv(
     path: String,
     state: State<'_, AppState>,
 ) -> AppResult<usize> {
-    let _ = state;
-    export::export_batch_csv(&rows, std::path::Path::new(&path))
+    let count = export::export_batch_csv(&rows, std::path::Path::new(&path))?;
+    record_usage(&state, "export_batch_csv", &path_file_name(&path), rows.len() as i64);
+    Ok(count)
 }
 
 /// 离线地图点位弹窗：按路径生成红外原图缩略图（data URL）
@@ -328,33 +360,44 @@ pub fn export_annotated(
         &overlays,
         &marks,
         std::path::Path::new(&path),
-    )
+    )?;
+    drop(guard);
+    record_usage(&state, "export_annotated", &path_file_name(&path), 1);
+    Ok(())
 }
 
 /// F15：新增台账记录
 #[tauri::command]
 pub fn ledger_add(input: LedgerInput, state: State<'_, AppState>) -> AppResult<i64> {
-    state.with_db(|conn| db::insert(conn, &input))
+    let id = state.with_db(|conn| db::insert(conn, &input))?;
+    record_usage(&state, "ledger_add", &input.tower_no, 1);
+    Ok(id)
 }
 
 /// F15：批量新增台账记录（批量入库）
 #[tauri::command]
 pub fn ledger_add_many(inputs: Vec<LedgerInput>, state: State<'_, AppState>) -> AppResult<usize> {
-    state.with_db(|conn| db::insert_many(conn, &inputs))
+    let count = state.with_db(|conn| db::insert_many(conn, &inputs))?;
+    record_usage(&state, "ledger_add_many", "批量入库", count as i64);
+    Ok(count)
 }
 
 /// F15：导出台账 CSV
 #[tauri::command]
 pub fn export_ledger_csv(path: String, state: State<'_, AppState>) -> AppResult<usize> {
     let records = state.with_db(|conn| db::query(conn, "", None, u32::MAX, 0))?;
-    crate::ledger_csv::export_ledger_csv(&records, std::path::Path::new(&path))
+    let count = crate::ledger_csv::export_ledger_csv(&records, std::path::Path::new(&path))?;
+    record_usage(&state, "export_ledger_csv", &path_file_name(&path), count as i64);
+    Ok(count)
 }
 
 /// F15：导入台账 CSV
 #[tauri::command]
 pub fn import_ledger_csv(path: String, state: State<'_, AppState>) -> AppResult<usize> {
     let inputs = crate::ledger_csv::import_ledger_csv(std::path::Path::new(&path))?;
-    state.with_db(|conn| db::insert_many(conn, &inputs))
+    let count = state.with_db(|conn| db::insert_many(conn, &inputs))?;
+    record_usage(&state, "ledger_import", &path_file_name(&path), count as i64);
+    Ok(count)
 }
 
 /// F15：查询台账
@@ -378,13 +421,21 @@ pub fn ledger_stats(state: State<'_, AppState>) -> AppResult<[i64; 4]> {
 /// F15：更新台账记录
 #[tauri::command]
 pub fn ledger_update(id: i64, input: LedgerInput, state: State<'_, AppState>) -> AppResult<usize> {
-    state.with_db(|conn| db::update(conn, id, &input))
+    let changed = state.with_db(|conn| db::update(conn, id, &input))?;
+    if changed > 0 {
+        record_usage(&state, "ledger_update", &input.tower_no, 1);
+    }
+    Ok(changed)
 }
 
 /// F15：删除台账记录
 #[tauri::command]
 pub fn ledger_delete(id: i64, state: State<'_, AppState>) -> AppResult<usize> {
-    state.with_db(|conn| db::delete(conn, id))
+    let changed = state.with_db(|conn| db::delete(conn, id))?;
+    if changed > 0 {
+        record_usage(&state, "ledger_delete", &format!("记录 #{id}"), 1);
+    }
+    Ok(changed)
 }
 
 /// F16：导出 Word 缺陷报告
@@ -407,5 +458,48 @@ pub fn export_report(
         &org,
         with_images,
     )?;
+    record_usage(&state, "report_export", &path_file_name(&path), ids.len() as i64);
     Ok(path)
+}
+
+/// 记录界面上的关键动作（ROI、点测温、帮助等）；事件类型受后端白名单约束。
+#[tauri::command]
+pub fn usage_record(
+    event_type: String,
+    detail: Option<String>,
+    quantity: Option<i64>,
+    state: State<'_, AppState>,
+) -> AppResult<i64> {
+    state.with_db(|conn| {
+        usage::record(
+            conn,
+            &event_type,
+            detail.as_deref().unwrap_or(""),
+            quantity.unwrap_or(1),
+        )
+    })
+}
+
+/// 读取使用概览与近 14 天趋势
+#[tauri::command]
+pub fn usage_summary(state: State<'_, AppState>) -> AppResult<UsageSummary> {
+    state.with_db(usage::summary)
+}
+
+/// 分页查询使用日志；category/days 为空表示不筛选
+#[tauri::command]
+pub fn usage_query(
+    category: String,
+    days: Option<u32>,
+    limit: u32,
+    offset: u32,
+    state: State<'_, AppState>,
+) -> AppResult<UsagePage> {
+    state.with_db(|conn| usage::query(conn, &category, days, limit, offset))
+}
+
+/// 清空使用日志（不影响巡检台账）
+#[tauri::command]
+pub fn usage_clear(state: State<'_, AppState>) -> AppResult<usize> {
+    state.with_db(usage::clear)
 }

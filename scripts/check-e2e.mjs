@@ -30,7 +30,7 @@ const wrapped = new Set(
 
 // 19 → +image_extrema → +get_thumbnail → +line_profile / +ledger_add_many
 // → +export_ledger_csv / +import_ledger_csv
-assert.equal(commands.length, 25, 'main.rs 注册命令数变化，请同步更新核查脚本')
+assert.equal(commands.length, 29, 'main.rs 注册命令数变化，请同步更新核查脚本')
 for (const cmd of commands) {
   assert.ok(wrapped.has(cmd), `前端缺少命令封装: ${cmd}`)
 }

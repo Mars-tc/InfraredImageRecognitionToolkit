@@ -21,6 +21,8 @@ window.__MOCK_SAMPLE__ = ${JSON.stringify({ ...sample, temps: undefined })};
 window.__MOCK_TEMPS__ = null;
 window.__MOCK_E__ = ${sample.emissivity};
 window.__APP_LOG__ = [];
+// 原 A1-A3 验收不检查新手引导；预置已读，避免遮罩改变鼠标目标。
+localStorage.setItem('ir-inspection-tool:guide-completed:v1', '1');
 async function ensureTemps() {
   if (!window.__MOCK_TEMPS__) {
     const data = await fetch('/e2e/sample.json').then((r) => r.json());
@@ -117,6 +119,27 @@ window.__TAURI_IPC__ = (msg) => {
       ok({ joint_temp: 70, delta_t: 10, phase_delta_t: 5 });
     } else if (cmd === 'set_settings') {
       ok({ joint_temp: msg.joint_temp, delta_t: msg.delta_t, phase_delta_t: msg.phase_delta_t });
+    } else if (cmd === 'usage_record') {
+      ok(1);
+    } else if (cmd === 'usage_summary') {
+      ok({
+        total_events: 24, app_starts: 7, images_imported: 12, batch_runs: 2,
+        batch_images: 36, analysis_actions: 9, ledger_writes: 4, ledger_records: 6,
+        exports: 3, reports: 1, guide_completed: 1, active_days: 5,
+        last_used_at: '2026-12-15 09:00:00',
+        daily: [{ date: '2026-12-15', count: 8 }, { date: '2026-12-14', count: 5 }]
+      });
+    } else if (cmd === 'usage_query') {
+      window.__USAGE_LAST_QUERY__ = { category: msg.category, days: msg.days, limit: msg.limit, offset: msg.offset };
+      ok({
+        total: 2,
+        items: [
+          { id: 2, event_type: 'roi_create', category: 'analysis', detail: 'rect:ROI-1', quantity: 1, created_at: '2026-12-15 09:02:00' },
+          { id: 1, event_type: 'image_import', category: 'analysis', detail: 'DJI_T.JPG', quantity: 1, created_at: '2026-12-15 09:00:00' }
+        ]
+      });
+    } else if (cmd === 'usage_clear') {
+      ok(0);
     } else if (cmd === 'phase_compare') {
       const entries = (msg.entries || []).filter(([p]) => 'ABC'.includes(p));
       const uniq = {};
@@ -352,6 +375,51 @@ try {
   })`))
   if ((d3.storeRois || []).length < 1) throw new Error('ROI 未创建')
   if (!d3.firstStats || !d3.firstStats.includes('最高')) throw new Error('ROI 统计未回填: ' + d3.firstStats)
+
+  // ---------- 验收 4：使用情况页 ----------
+  await evaluate(`[...document.querySelectorAll('.app-nav .nav-btn')].find(b => b.textContent.includes('使用情况')).click()`)
+  const usageReady = await pollUntil(`document.querySelectorAll('.trend-column').length === 14 && document.querySelectorAll('.log-card .el-table__body tbody tr').length >= 2`)
+  if (!usageReady) throw new Error('使用情况页统计或日志未渲染')
+  const usage = await evaluate(`(() => ({
+    metrics: [...document.querySelectorAll('.metric-card b')].map(e => e.textContent.trim()),
+    bars: document.querySelectorAll('.trend-column').length,
+    rows: [...document.querySelectorAll('.log-card .el-table__body tbody tr')].map(tr => tr.innerText.replace(/\\s+/g, ' ').trim()),
+    error: document.querySelector('.usage-error')?.innerText || '',
+    queryCalls: window.__APP_LOG__.filter(l => l.startsWith('usage_query')).length
+  }))()`)
+  const d4 = usage
+  console.log('A4-使用情况:', JSON.stringify(d4))
+  if (d4.metrics[0] !== '7' || d4.metrics[1] !== '12') throw new Error('使用概览数值不正确')
+  if (d4.bars !== 14 || d4.rows.length < 2 || d4.error) throw new Error('使用趋势/日志渲染异常')
+
+  // 分类筛选：直接操作 Element Plus 的选择器，验证 IPC 参数与页码复位。
+  const beforeQueryCount = d4.queryCalls || 0
+  await evaluate(`document.querySelector('.log-filters .el-select').click()`)
+  await sleep(200)
+  await evaluate(`[...document.querySelectorAll('.el-select-dropdown__item')].find(e => e.textContent.includes('图像分析'))?.click()`)
+  const filterReady = await pollUntil(`window.__APP_LOG__.filter(l => l === 'usage_query:ok').length > ${beforeQueryCount}`)
+  if (!filterReady) throw new Error('使用日志筛选请求失败')
+  const filterArgs = await evaluate(`(() => {
+    const app = document.querySelector('#app').__vue_app__;
+    const store = app.config.globalProperties.$pinia.state.value.usage;
+    return { category: store.category, days: store.days, page: store.page, ipc: window.__USAGE_LAST_QUERY__ };
+  })()`)
+  if (filterArgs.category !== 'analysis' || filterArgs.page !== 1) throw new Error('筛选状态/页码不正确')
+  if (filterArgs.ipc?.category !== 'analysis' || filterArgs.ipc?.offset !== 0) throw new Error('筛选 IPC 参数不正确')
+
+  // 清空日志有二次确认；这里操作的是浏览器内的 IPC mock，不会触碰真实数据库。
+  await evaluate(`[...document.querySelectorAll('.usage-panel button')].find(b => b.textContent.includes('清空使用记录'))?.click()`)
+  const confirmReady = await pollUntil(`!!document.querySelector('.el-message-box')`)
+  if (!confirmReady) throw new Error('清空使用记录未出现二次确认')
+  const confirmText = await evaluate(`document.querySelector('.el-message-box__message')?.innerText || ''`)
+  if (!confirmText.includes('不会删除巡检台账')) throw new Error('清空确认文案未明确保护台账')
+  await evaluate(`document.querySelector('.el-message-box__btns .el-button--primary')?.click()`)
+  const cleared = await pollUntil(`window.__APP_LOG__.includes('usage_clear:ok')`)
+  if (!cleared) throw new Error('清空使用记录 IPC 未成功')
+
+  // 回到分析页，保留原有截图口径。
+  await evaluate(`[...document.querySelectorAll('.app-nav .nav-btn')].find(b => b.textContent.includes('图像分析')).click()`)
+  await sleep(300)
 
   // ---------- 截图 ----------
   const shot = await send('Page.captureScreenshot', { format: 'png' })

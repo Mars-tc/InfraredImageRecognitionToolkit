@@ -1,16 +1,22 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Setting } from '@element-plus/icons-vue'
+import { Setting, QuestionFilled, DataLine } from '@element-plus/icons-vue'
 import AnalysisView from './components/AnalysisView.vue'
 import BatchPanel from './components/BatchPanel.vue'
 import LedgerPanel from './components/LedgerPanel.vue'
+import UsagePanel from './components/UsagePanel.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import HelpCenter from './components/HelpCenter.vue'
+import GuideTour from './components/GuideTour.vue'
 import { useViewStore } from './stores/view.js'
-import { probeBackend } from './api/tauri.js'
+import { probeBackend, usageRecord } from './api/tauri.js'
+import { markGuideCompleted, shouldShowGuideAutomatically } from './utils/helpProgress.js'
 
 const view = useViewStore()
 const settingsOpen = ref(false)
+const helpOpen = ref(false)
+const guideOpen = ref(false)
 
 onMounted(async () => {
   // 启动探活：窗口与后端失联（旧窗口残留）时立即明确提示，而不是按钮点了没反应
@@ -19,12 +25,39 @@ onMounted(async () => {
   } catch (e) {
     ElMessage.error({ message: e?.message || '后端未连接', duration: 8000, showClose: true })
   }
+  // 等主界面与三个视图完成挂载后再定位引导目标。
+  if (shouldShowGuideAutomatically()) {
+    await nextTick()
+    guideOpen.value = true
+  }
 })
 
+async function restartGuide() {
+  // 引导前两步位于分析页，先切回并等待 DOM 更新。
+  view.activeView = 'analysis'
+  await nextTick()
+  guideOpen.value = true
+}
+
+function finishGuide(detail) {
+  markGuideCompleted()
+  guideOpen.value = false
+  Promise.resolve()
+    .then(() => usageRecord('guide_complete', detail || '完成新手引导', 1))
+    .catch(() => {})
+}
+
+function onGuideClose() {
+  // 跳过、关闭、Esc 都视为已读，避免每次启动重复打扰；手动重播仍可使用。
+  markGuideCompleted()
+  guideOpen.value = false
+}
+
 const views = [
-  { key: 'analysis', label: '图像分析', icon: 'Picture' },
-  { key: 'batch', label: '批量处理', icon: 'Files' },
-  { key: 'ledger', label: '巡检台账', icon: 'Notebook' }
+  { key: 'analysis', label: '图像分析', icon: 'Picture', guide: '' },
+  { key: 'batch', label: '批量处理', icon: 'Files', guide: 'batch-view' },
+  { key: 'ledger', label: '巡检台账', icon: 'Notebook', guide: 'ledger-view' },
+  { key: 'usage', label: '使用情况', icon: 'DataLine', guide: '' }
 ]
 
 const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.label ?? '')
@@ -33,7 +66,7 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
 <template>
   <div class="app-shell">
     <header class="app-header">
-      <div class="brand">
+      <div class="brand" data-guide="app-brand">
         <div class="brand-logo">IR</div>
         <div class="brand-text">
           <span class="brand-name">红外照片分析工具</span>
@@ -47,6 +80,7 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
           type="button"
           class="nav-btn"
           :class="{ active: view.activeView === v.key }"
+          :data-guide="v.guide || undefined"
           @click="view.activeView = v.key"
         >
           <el-icon><component :is="v.icon" /></el-icon>
@@ -58,15 +92,27 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
           <el-icon><Setting /></el-icon>
           <span>阈值设置</span>
         </button>
+        <button type="button" class="nav-btn" data-guide="help-button" @click="helpOpen = true">
+          <el-icon><QuestionFilled /></el-icon>
+          <span>使用帮助</span>
+        </button>
         <span class="env-badge">离线环境可用</span>
       </div>
     </header>
     <SettingsDialog v-model="settingsOpen" />
+    <HelpCenter v-model="helpOpen" @restart-guide="restartGuide" />
+    <GuideTour
+      v-model="guideOpen"
+      @finish="finishGuide"
+      @close="onGuideClose"
+      @update:model-value="(open) => { if (!open) onGuideClose() }"
+    />
 
     <main class="app-main">
       <AnalysisView v-show="view.activeView === 'analysis'" class="view-pane" />
       <BatchPanel v-show="view.activeView === 'batch'" class="view-pane" />
       <LedgerPanel v-show="view.activeView === 'ledger'" class="view-pane" />
+      <UsagePanel v-if="view.activeView === 'usage'" class="view-pane" />
     </main>
 
     <footer class="app-status">

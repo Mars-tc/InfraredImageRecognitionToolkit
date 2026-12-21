@@ -17,6 +17,8 @@ fn main() {
             if let Some(dir) = tauri::api::path::app_data_dir(&app.config()) {
                 *state.db_path.lock().unwrap() = Some(dir.join("ledger.db"));
             }
+            // 启动记录失败（例如数据目录只读）不能阻止应用进入主界面。
+            ir_inspection_tool::commands::record_usage(&state, "app_started", "应用启动", 1);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -44,7 +46,11 @@ fn main() {
             ledger_stats,
             ledger_update,
             ledger_delete,
-            export_report
+            export_report,
+            usage_record,
+            usage_summary,
+            usage_query,
+            usage_clear
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

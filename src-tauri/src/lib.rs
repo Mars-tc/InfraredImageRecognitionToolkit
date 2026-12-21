@@ -25,4 +25,5 @@ pub mod settings;
 pub mod thermal;
 pub mod thumbnail;
 pub mod temperature;
+pub mod usage;
 pub mod utils;

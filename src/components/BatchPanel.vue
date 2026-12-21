@@ -91,7 +91,7 @@ const levelText = (it) => (it.error ? '失败' : levelInfo(it.level).label)
 
 <template>
   <div class="batch-panel">
-    <div class="batch-toolbar">
+    <div class="batch-toolbar" data-guide="batch-panel">
       <el-button type="primary" :icon="FolderOpened" :loading="batch.running" @click="chooseFolder">
         {{ batch.running ? '解析中…' : '选择文件夹批量解析' }}
       </el-button>

@@ -69,6 +69,8 @@ pub fn open(path: &std::path::Path) -> AppResult<Connection> {
          CREATE INDEX IF NOT EXISTS idx_ledger_level ON ledger(level);",
     )
     .map_err(|e| format!("初始化数据表失败：{e}"))?;
+    // 使用记录是后增的独立表；旧台账库打开时自动补齐，不迁移、不改写 ledger。
+    crate::usage::init(&conn)?;
     Ok(conn)
 }
 
@@ -307,5 +309,48 @@ mod tests {
         assert_eq!(n, 2);
         assert_eq!(query(&conn, "", None, 10, 0).unwrap().len(), 2);
         assert_eq!(insert_many(&conn, &[]).unwrap(), 0);
+    }
+
+    #[test]
+    fn open_adds_usage_table_to_existing_ledger_database() {
+        let dir = std::env::temp_dir().join(format!(
+            "ir_ledger_upgrade_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ledger.db");
+        {
+            // 模拟旧版本：只有 ledger 表和一条既有记录。
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE ledger (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     tower_no TEXT NOT NULL DEFAULT '',
+                     equipment TEXT NOT NULL DEFAULT '',
+                     phase TEXT NOT NULL DEFAULT '',
+                     image_path TEXT NOT NULL DEFAULT '',
+                     max_temp REAL NOT NULL DEFAULT 0,
+                     delta_t REAL NOT NULL DEFAULT 0,
+                     level INTEGER NOT NULL DEFAULT 0,
+                     note TEXT NOT NULL DEFAULT '',
+                     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+                 );
+                 INSERT INTO ledger (tower_no, equipment) VALUES ('OLD-1', '旧设备');",
+            )
+            .unwrap();
+        }
+        let conn = open(&path).unwrap();
+        assert_eq!(query(&conn, "OLD-1", None, 10, 0).unwrap().len(), 1);
+        crate::usage::record(&conn, "app_started", "升级后启动", 1).unwrap();
+        assert_eq!(
+            crate::usage::query(&conn, "", None, 10, 0).unwrap().total,
+            1
+        );
+        drop(conn);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
