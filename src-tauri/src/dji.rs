@@ -213,7 +213,7 @@ fn walk_jpeg_segments(bytes: &[u8]) -> AppResult<JpegSegments> {
     Ok(segs)
 }
 
-/// 已知 DJI 热像仪分辨率（按字节数匹配）
+/// 已知 DJI 热像仪分辨率（APP3 拼接字节数必须精确等于 w×h×2）
 fn match_dimensions(len: usize) -> AppResult<(usize, usize)> {
     const KNOWN: &[(usize, usize)] = &[
         (640, 512),  // M3T / M2EA / M30T / H20N / XT2
@@ -226,14 +226,10 @@ fn match_dimensions(len: usize) -> AppResult<(usize, usize)> {
             return Ok((w, h));
         }
     }
-    if len >= 640 * 512 * 2 {
-        Ok((640, 512))
-    } else {
-        Err(format!(
-            "APP3 热数据共 {} 字节，与已知大疆机型分辨率不匹配",
-            len
-        ))
-    }
+    Err(format!(
+        "APP3 热数据共 {} 字节，与已知大疆机型分辨率不匹配（不是辐射原图）",
+        len
+    ))
 }
 
 // ---------- APP4 标定参数 ----------
@@ -403,6 +399,24 @@ mod tests {
         assert!((p.object_distance - 5.0).abs() < 1e-6);
         assert!((p.atmospheric_temperature - 25.0).abs() < 1e-6);
         assert!((p.relative_humidity - 50.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn rejects_jpeg_with_oversized_non_thermal_app3() {
+        // 11 段 APP3（每段 payload 65532 字节，总长 720852 >= 640*512*2 且非已知分辨率）
+        let mut bytes = vec![0xFF, 0xD8];
+        for _ in 0..11 {
+            let payload = vec![0x55u8; 65532];
+            let len = (payload.len() + 2) as u16;
+            bytes.extend_from_slice(&[0xFF, 0xE3]);
+            bytes.extend_from_slice(&len.to_be_bytes());
+            bytes.extend_from_slice(&payload);
+        }
+        bytes.extend_from_slice(&[0xFF, 0xD9]);
+        assert!(
+            parse_dji_rjpeg(&bytes).is_err(),
+            "非已知分辨率 APP3 不应被当作热数据"
+        );
     }
 
     #[test]

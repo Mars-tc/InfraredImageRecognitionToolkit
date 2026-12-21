@@ -16,11 +16,11 @@ export function isValidCoord(lat, lon) {
   )
 }
 
-/** 批量结果 → 可投影点位；无坐标项由调用方统计提示 */
+/** 批量结果 → 可投影点位；过滤解析失败（非红外/无效）条目与无坐标项，无坐标项由调用方统计提示 */
 export function toPoints(items = []) {
   const list = Array.isArray(items) ? items : []
   return list
-    .filter((it) => it && isValidCoord(it.lat, it.lon))
+    .filter((it) => it && !it.error && isValidCoord(it.lat, it.lon))
     .map((it, i) => ({
       id: it.path || String(i),
       lat: Number(it.lat),

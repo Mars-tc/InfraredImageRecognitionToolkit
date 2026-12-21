@@ -34,6 +34,14 @@ test('toPoints：只保留有效点并生成稳定 id', () => {
   assert.equal(toPoints(null).length, 0)
 })
 
+test('toPoints：过滤解析失败的非红外条目', () => {
+  const pts = toPoints([
+    { path: '/ok.jpg', lat: 30, lon: 120 },
+    { path: '/bad.jpg', lat: 31, lon: 121, error: '不是辐射原图' }
+  ])
+  assert.deepEqual(pts.map((p) => p.id), ['/ok.jpg'])
+})
+
 test('computeBounds：范围、中心纬度与空输入', () => {
   const b = computeBounds(toPoints(items))
   assert.deepEqual(b, { minLat: 30, maxLat: 31, minLon: 120, maxLon: 121, centerLat: 30.5 })

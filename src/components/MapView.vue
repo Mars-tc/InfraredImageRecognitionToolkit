@@ -31,8 +31,9 @@ let pendingTransform = null
 let observer = null
 let updateSize = null
 
-const points = computed(() => toPoints(props.items))
-const missingCount = computed(() => Math.max(0, props.items.length - points.value.length))
+const validItems = computed(() => (Array.isArray(props.items) ? props.items : []).filter((it) => it && !it.error))
+const points = computed(() => toPoints(validItems.value))
+const missingCount = computed(() => Math.max(0, validItems.value.length - points.value.length))
 const bounds = computed(() => computeBounds(points.value))
 const proj = computed(() => createProjection(bounds.value, size.value.width, size.value.height))
 const projected = computed(() =>
@@ -66,7 +67,7 @@ const popupStyle = computed(() => {
   }
 })
 
-const markerColor = (it) => (it.error ? '#8B98A9' : levelInfo(it.level).color)
+const markerColor = (it) => levelInfo(it.level).color
 
 watch(() => props.items, () => {
   selectedId.value = null
@@ -207,7 +208,6 @@ async function openInAnalysis() {
           @mouseleave="hoverId = null"
         >
           <circle v-if="p.id === selectedId" class="pulse-ring" :cx="p.x" :cy="p.y" :r="radius * 2.2" :stroke="markerColor(p.item)" vector-effect="non-scaling-stroke" />
-          <circle v-if="p.item.error" class="fail-ring" :cx="p.x" :cy="p.y" :r="radius * 1.7" vector-effect="non-scaling-stroke" />
           <circle class="dot" :cx="p.x" :cy="p.y" :r="radius * (hoverId === p.id ? 1.35 : 1) * (p.count > 1 ? 1.5 : 1)" :fill="markerColor(p.item)" vector-effect="non-scaling-stroke" />
           <text v-if="p.count > 1" class="cluster-count" :x="p.x" :y="p.y" :font-size="fontSize * 0.9" text-anchor="middle" dominant-baseline="central">{{ p.count }}</text>
           <title>{{ p.count > 1 ? `${p.count} 张照片` : (p.item.file_name || p.id) }}</title>
@@ -233,10 +233,10 @@ async function openInAnalysis() {
       </div>
       <div class="popup-meta">
         <div><span>GPS</span><b>{{ formatCoord(selected.lat) }} · {{ formatCoord(selected.lon, 'lon') }}</b></div>
-        <div><span>最高温</span><b class="hot">{{ selected.item.error ? '—' : fmtTemp(selected.item.max) }}</b></div>
-        <div><span>最低温</span><b>{{ selected.item.error ? '—' : fmtTemp(selected.item.min) }}</b></div>
-        <div><span>温差 ΔT</span><b>{{ selected.item.error ? '—' : fmtDelta(selected.item.delta_t) }}</b></div>
-        <div><span>判定</span><b :style="{ color: markerColor(selected.item) }">{{ selected.item.error ? '解析失败' : levelInfo(selected.item.level).label }}</b></div>
+        <div><span>最高温</span><b class="hot">{{ fmtTemp(selected.item.max) }}</b></div>
+        <div><span>最低温</span><b>{{ fmtTemp(selected.item.min) }}</b></div>
+        <div><span>温差 ΔT</span><b>{{ fmtDelta(selected.item.delta_t) }}</b></div>
+        <div><span>判定</span><b :style="{ color: markerColor(selected.item) }">{{ levelInfo(selected.item.level).label }}</b></div>
         <div><span>拍摄时间</span><b>{{ selected.item.datetime || '--' }}</b></div>
       </div>
       <div class="popup-path" :title="selected.item.path">{{ selected.item.path }}</div>
@@ -246,7 +246,6 @@ async function openInAnalysis() {
     <div class="map-legend">
       <span class="legend-title">缺陷等级</span>
       <span v-for="l in DEFECT_LEVELS" :key="l.value" class="legend-item"><i :style="{ background: l.color }" />{{ l.label }}</span>
-      <span class="legend-item"><i class="legend-fail" />解析失败</span>
     </div>
     <div class="map-status">共 {{ projected.length }} 个点位 · {{ selected ? '已选 1 个' : '未选择' }} · {{ transform.scale.toFixed(1) }}×</div>
   </div>
@@ -268,7 +267,6 @@ async function openInAnalysis() {
 .dot { stroke: rgba(255,255,255,.85); stroke-width: 1.5; transition: r .15s ease; filter: drop-shadow(0 0 5px rgba(255,255,255,.35)); }
 .cluster-count { fill: #fff; font-weight: 600; pointer-events: none; }
 .marker:hover .dot { filter: drop-shadow(0 0 9px rgba(255,255,255,.75)); }
-.fail-ring { fill: none; stroke: #a8b3c1; stroke-width: 1; stroke-dasharray: 3 2; }
 .pulse-ring { fill: none; stroke-width: 1.5; opacity: .8; transform-box: fill-box; transform-origin: center; animation: pulse 1.8s ease-out infinite; }
 @keyframes pulse { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
 .map-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #9fb0c4; }
@@ -297,6 +295,5 @@ async function openInAnalysis() {
 .legend-title { color: #8fa1b6; }
 .legend-item { display: inline-flex; align-items: center; gap: 5px; }
 .legend-item i { width: 8px; height: 8px; border-radius: 50%; }
-.legend-item i.legend-fail { border: 1px dashed #a8b3c1; background: transparent; }
 .map-status { position: absolute; z-index: 2; right: 14px; bottom: 12px; padding: 6px 10px; border-radius: 6px; background: rgba(18,26,36,.72); color: #c9d6e5; font-size: 11px; font-variant-numeric: tabular-nums; }
 </style>

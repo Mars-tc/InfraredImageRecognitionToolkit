@@ -112,8 +112,15 @@ pub fn parse_one(path: &Path, thresholds: &Thresholds) -> BatchItem {
             // 极值复用 load 阶段已算好的范围，避免再遍历一遍温度矩阵
             let max = img.meta.temp_max;
             let min = img.meta.temp_min;
-            if !max.is_finite() {
+            const PLAUSIBLE_MIN_TEMP: f64 = -80.0;
+            const PLAUSIBLE_MAX_TEMP: f64 = 650.0;
+            if !max.is_finite() || !min.is_finite() {
                 item.error = Some("图像内无有效温度数据".to_string());
+                return item;
+            }
+            // 合理量程校验：避免异常/非热数据（如误含大段 APP3 的普通照片）被当作辐射图
+            if min < PLAUSIBLE_MIN_TEMP || max > PLAUSIBLE_MAX_TEMP {
+                item.error = Some("温度超出合理量程，可能不是红外辐射原图".to_string());
                 return item;
             }
             let stats = crate::roi::RoiStats {
@@ -238,6 +245,47 @@ mod tests {
         let (items, skipped) = parse_radiometric(&files, &Thresholds::default(), |_, _| {});
         assert!(items.is_empty(), "非红外照片不应进入结果");
         assert_eq!(skipped, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 构造仅含 APP3 段的伪 JPEG：总 payload 字节数可指定，段内用固定字节填充
+    fn fake_app3_jpeg(payload_sizes: &[usize], fill: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![0xFF, 0xD8];
+        for &size in payload_sizes {
+            let len = (size + 2) as u16;
+            bytes.extend_from_slice(&[0xFF, 0xE3]);
+            bytes.extend_from_slice(&len.to_be_bytes());
+            for i in 0..size {
+                bytes.push(fill[i % fill.len()]);
+            }
+        }
+        bytes.extend_from_slice(&[0xFF, 0xD9]);
+        bytes
+    }
+
+    #[test]
+    fn parse_radiometric_skips_jpeg_with_large_app3() {
+        let dir = scratch("batch_large_app3");
+        let bytes = fake_app3_jpeg(&[65532; 11], &[0x55]);
+        std::fs::write(dir.join("fake.jpg"), &bytes).unwrap();
+        let files = scan_folder(&dir, false).unwrap();
+        let (items, skipped) = parse_radiometric(&files, &Thresholds::default(), |_, _| {});
+        assert!(items.is_empty(), "带大段 APP3 的非红外 JPG 不应进入结果");
+        assert_eq!(skipped, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parse_one_rejects_implausible_temperature() {
+        let dir = scratch("batch_bad_temp");
+        let p = dir.join("garbage.jpg");
+        // APP3 总长恰好 640*512*2（10*65532 + 40 = 655360），每像素 u16 = 8000（约 -82℃）
+        let mut sizes = vec![65532usize; 10];
+        sizes.push(40);
+        let bytes = fake_app3_jpeg(&sizes, &[0x40, 0x1F]);
+        std::fs::write(&p, &bytes).unwrap();
+        let item = parse_one(&p, &Thresholds::default());
+        assert!(item.error.is_some(), "异常温度应判为非辐射图");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
