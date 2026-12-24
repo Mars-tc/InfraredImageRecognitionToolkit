@@ -2,6 +2,7 @@
 import { invoke } from '@tauri-apps/api/tauri'
 import { open, save } from '@tauri-apps/api/dialog'
 import { listen } from '@tauri-apps/api/event'
+import { appWindow } from '@tauri-apps/api/window'
 
 /**
  * IPC 超时包装：后端进程已退出（如 dev server 被关闭后残留的旧窗口）时，
@@ -149,6 +150,39 @@ export function imageExtrema() {
 /** 订阅后端事件（批量进度等） */
 export function onEvent(name, cb) {
   return listen(name, (e) => cb(e.payload))
+}
+
+/**
+ * 订阅窗口级文件拖放事件。
+ * Windows 下 Tauri 默认接管 WebView2 的原生拖放（fileDropEnabled），
+ * 页面内 HTML5 dragover/drop 不会触发，只能通过 tauri://file-drop* 事件拿到真实文件路径。
+ * 非 Tauri 环境（纯浏览器调试）返回空取消函数，由页面 HTML5 拖放兜底。
+ * @returns {() => void} 取消订阅函数
+ */
+export function onFileDrop({ onHover, onDrop, onCancel } = {}) {
+  if (typeof window === 'undefined' || !('__TAURI__' in window || '__TAURI_IPC__' in window)) {
+    return () => {}
+  }
+  let disposed = false
+  let unlisten = null
+  appWindow
+    .onFileDropEvent(({ payload }) => {
+      if (payload.type === 'hover') onHover?.(payload.paths || [])
+      else if (payload.type === 'drop') onDrop?.(payload.paths || [])
+      else onCancel?.()
+    })
+    .then((un) => {
+      if (disposed) un()
+      else unlisten = un
+    })
+    .catch((e) => console.error('订阅文件拖放事件失败', e))
+  return () => {
+    disposed = true
+    if (unlisten) {
+      unlisten()
+      unlisten = null
+    }
+  }
 }
 
 /** F12：读取缺陷阈值 */

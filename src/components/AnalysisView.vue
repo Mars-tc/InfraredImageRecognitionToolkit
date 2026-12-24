@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useImageStore } from '../stores/image.js'
 import { useRoiStore } from '../stores/roi.js'
-import { pickImage, pickSave, exportCsv, exportAnnotated } from '../api/tauri.js'
+import { useViewStore } from '../stores/view.js'
+import { pickImage, pickSave, exportCsv, exportAnnotated, onFileDrop } from '../api/tauri.js'
 import { fmtTemp } from '../utils/format.js'
 import { buildSpotMarks, buildTempMarks } from '../utils/tempMarks.js'
 import { buildLedgerDraft } from '../utils/ledgerDraft.js'
@@ -15,10 +16,13 @@ import LedgerSaveDialog from './LedgerSaveDialog.vue'
 
 const store = useImageStore()
 const roiStore = useRoiStore()
+const view = useViewStore()
 const dragging = ref(false)
 const ledgerOpen = ref(false)
 const emissivityInput = ref(0.95)
 const distanceInput = ref(5)
+const IMAGE_FILE_RE = /\.jpe?g$/i
+let stopFileDrop = null
 const ledgerDraft = computed(() =>
   buildLedgerDraft({
     meta: store.meta,
@@ -29,6 +33,24 @@ const ledgerDraft = computed(() =>
 
 onMounted(() => {
   store.autoLoadFromUrl()
+  // Windows 下原生拖放由 Tauri 接管，页面内 HTML5 drop 不会触发，
+  // 需监听窗口级文件拖放事件拿到真实路径后切到分析页打开。
+  stopFileDrop = onFileDrop({
+    onHover: () => {
+      dragging.value = true
+    },
+    onDrop: (paths) => {
+      dragging.value = false
+      openDroppedPaths(paths)
+    },
+    onCancel: () => {
+      dragging.value = false
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  if (stopFileDrop) stopFileDrop()
 })
 
 // meta 更新后同步工具栏输入框
@@ -64,6 +86,16 @@ async function onImport() {
   }
 }
 
+// 从拖入的路径中挑出第一张 R-JPEG 原图并打开（原生拖放与 HTML5 拖放共用）
+function openDroppedPaths(paths) {
+  const path = (paths || []).find((p) => IMAGE_FILE_RE.test(p))
+  if (!path) {
+    ElMessage.warning('仅支持拖入 R-JPEG 红外辐射原图（.jpg / .jpeg）')
+    return
+  }
+  view.openInAnalysis(path)
+}
+
 function onDrop(e) {
   dragging.value = false
   const file = e.dataTransfer?.files?.[0]
@@ -72,7 +104,7 @@ function onDrop(e) {
     ElMessage.warning('请直接拖入文件（从文件管理器拖入）')
     return
   }
-  store.load(path)
+  openDroppedPaths([path])
 }
 
 async function applyEmissivity() {
