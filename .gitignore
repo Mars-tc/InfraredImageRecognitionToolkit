@@ -2,6 +2,7 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/backend-tests/target/
 src-tauri/vendor/
 src-tauri/.cargo/
 
@@ -38,3 +39,4 @@ src-tauri/gen/
 
 # Workspace tool metadata
 .codebuddy/
+.trae/
