@@ -1,6 +1,6 @@
 // 当前图片状态：温度矩阵、元数据、调色板与色标、缩放平移、同文件夹切换
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import * as api from '../api/tauri.js'
 import { buildLut } from '../utils/palettes.js'
 import { useSettingsStore } from './settings.js'
@@ -15,7 +15,8 @@ export const useImageStore = defineStore('image', () => {
   const folderImages = ref([]) // 同文件夹 JPG 列表 [{ path, file_name }]
   const folderIndex = ref(-1) // 当前照片在列表中的下标（-1 表示未定位）
 
-  const palette = ref('iron')
+  // 会话内可临时切换；初始值取设置页的显示默认偏好
+  const palette = ref(settings.display.palette)
   const scaleMin = ref(null) // null = 自动（用矩阵实际范围）
   const scaleMax = ref(null)
   const zoom = ref(1)
@@ -26,9 +27,21 @@ export const useImageStore = defineStore('image', () => {
   const error = ref('')
   const hover = ref(null) // { x, y, temp }
   const extrema = ref(null) // 全图极值 { max, min, max_pos, min_pos }
-  const showTempMarks = ref(true) // 画布温度标注总开关（会话内有效，不落盘）
-  const isothermOn = ref(false) // 超温区域高亮开关
-  const isothermThreshold = ref(70) // 超温高亮阈值（℃）
+  const showTempMarks = ref(settings.display.showTempMarks) // 画布温度标注总开关
+  const isothermOn = ref(settings.display.isothermOn) // 超温区域高亮开关
+  const isothermThreshold = ref(settings.display.isothermThreshold) // 超温高亮阈值（℃）
+
+  // 设置页修改显示偏好后立即作用于当前画布，并作为后续加载的默认值
+  watch(
+    () => settings.display,
+    (prefs) => {
+      palette.value = prefs.palette
+      showTempMarks.value = prefs.showTempMarks
+      isothermOn.value = prefs.isothermOn
+      isothermThreshold.value = prefs.isothermThreshold
+    },
+    { deep: true }
+  )
 
   const lut = computed(() => buildLut(palette.value))
 
@@ -112,10 +125,22 @@ export const useImageStore = defineStore('image', () => {
     error.value = ''
     currentPath.value = path
     try {
-      const m = await api.loadImage(path, distance)
+      // 「导入时套用默认测量参数」：距离在解析阶段直接覆盖，发射率随后重算一次，
+      // 温度矩阵仍只取一次，避免重复计算。
+      const applyMeasure = settings.measure.applyOnLoad
+      const useDistance = applyMeasure ? settings.measure.distance : distance
+      let m = await api.loadImage(path, useDistance)
+      if (applyMeasure && Number.isFinite(settings.measure.emissivity)) {
+        m = await api.setEmissivity(settings.measure.emissivity)
+      }
       meta.value = m
       width.value = m.width
       height.value = m.height
+      // 套用显示默认偏好：调色板 / 温度标注 / 超温高亮
+      palette.value = settings.display.palette
+      showTempMarks.value = settings.display.showTempMarks
+      isothermOn.value = settings.display.isothermOn
+      isothermThreshold.value = settings.display.isothermThreshold
       const t = await api.getTemps()
       temps.value = t
       await refreshExtrema()

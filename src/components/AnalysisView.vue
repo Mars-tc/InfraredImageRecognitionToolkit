@@ -21,8 +21,8 @@ const view = useViewStore()
 const settings = useSettingsStore()
 const dragging = ref(false)
 const ledgerOpen = ref(false)
-const emissivityInput = ref(0.95)
-const distanceInput = ref(5)
+const emissivityInput = ref(settings.measure.emissivity)
+const distanceInput = ref(settings.measure.distance)
 const IMAGE_FILE_RE = /\.jpe?g$/i
 let stopFileDrop = null
 const ledgerDraft = computed(() =>
@@ -81,14 +81,18 @@ function onPhotoKeyDown(e) {
   }
 }
 
-// meta 更新后同步工具栏输入框
+// meta 更新后同步工具栏输入框；字段缺失时回退设置页的测量默认值
 watch(
   () => store.meta,
   (m) => {
-    if (m) {
-      emissivityInput.value = Number(m.emissivity.toFixed(2))
-      distanceInput.value = Number(m.distance.toFixed(1))
-    }
+    if (!m) return
+    emissivityInput.value = Number.isFinite(m.emissivity)
+      ? Number(m.emissivity.toFixed(2))
+      : settings.measure.emissivity
+    distanceInput.value =
+      Number.isFinite(m.distance) && m.distance > 0
+        ? Number(m.distance.toFixed(1))
+        : settings.measure.distance
   }
 )
 

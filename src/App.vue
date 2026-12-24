@@ -108,7 +108,12 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
       <BatchPanel v-show="view.activeView === 'batch'" class="view-pane" />
       <LedgerPanel v-show="view.activeView === 'ledger'" class="view-pane" />
       <UsagePanel v-if="view.activeView === 'usage'" class="view-pane" />
-      <SettingsPanel v-if="view.activeView === 'settings'" class="view-pane" />
+      <SettingsPanel
+        v-if="view.activeView === 'settings'"
+        class="view-pane"
+        @open-help="helpOpen = true"
+        @restart-guide="restartGuide"
+      />
     </main>
 
     <footer class="app-status">

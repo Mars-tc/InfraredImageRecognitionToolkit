@@ -128,7 +128,7 @@ function restartGuide() {
             <li>Windows：<code>%APPDATA%\com.ir-inspection.tool\ledger.db</code>。</li>
             <li>统信 UOS / Linux：<code>~/.local/share/com.ir-inspection.tool/ledger.db</code>。</li>
             <li>缺陷阈值保存在应用配置目录的 <code>thresholds.json</code>。</li>
-            <li>照片切换排序偏好保存在当前 WebView 的 <code>localStorage</code>。</li>
+            <li>照片切换排序、界面显示与测量默认偏好保存在当前 WebView 的 <code>localStorage</code>。</li>
           </ul>
           <p>多人共用同一台电脑时，台账与使用日志由本机使用者共同查看，不区分账号或自然人。</p>
         </section>

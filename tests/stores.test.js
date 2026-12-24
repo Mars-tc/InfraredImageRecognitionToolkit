@@ -564,3 +564,98 @@ test('使用情况 store：单个请求失败保留已有数据并显示错误',
   assert.equal(store.error, '查询失败')
   assert.equal(store.loading, false)
 })
+
+test('设置 store：显示/测量偏好默认值、归一化修改与恢复', () => {
+  const store = useSettingsStore()
+  assert.equal(store.display.palette, 'iron')
+  assert.equal(store.display.showTempMarks, true)
+  assert.equal(store.display.isothermOn, false)
+  assert.equal(store.display.isothermThreshold, 70)
+  assert.equal(store.measure.emissivity, 0.95)
+  assert.equal(store.measure.distance, 5)
+  assert.equal(store.measure.applyOnLoad, false)
+
+  store.setDisplay({ palette: 'gray', showTempMarks: false, isothermThreshold: 900 })
+  assert.equal(store.display.palette, 'gray')
+  assert.equal(store.display.showTempMarks, false)
+  assert.equal(store.display.isothermThreshold, 500, '越界阈值应钳制')
+
+  store.setMeasure({ emissivity: 0.5, distance: 12.25, applyOnLoad: true })
+  assert.equal(store.measure.emissivity, 0.5)
+  assert.equal(store.measure.distance, 12.3, '距离保留 1 位小数')
+  assert.equal(store.measure.applyOnLoad, true)
+
+  store.resetPreferences()
+  assert.equal(store.display.palette, 'iron')
+  assert.equal(store.display.isothermThreshold, 70)
+  assert.equal(store.measure.emissivity, 0.95)
+  assert.equal(store.measure.applyOnLoad, false)
+  assert.equal(store.thresholds.joint_temp, 70, '恢复默认偏好不影响缺陷阈值')
+})
+
+test('图片 store：显示偏好修改即时生效并在加载图片后套用', async () => {
+  const { meta, b64 } = imageMockBase()
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return meta
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    return null
+  })
+  const store = useImageStore()
+  assert.equal(store.palette, 'iron', '初始值取显示默认偏好')
+
+  const settings = useSettingsStore()
+  settings.setDisplay({ palette: 'gray', showTempMarks: false, isothermOn: true, isothermThreshold: 60 })
+  await flush()
+  assert.equal(store.palette, 'gray', '设置页修改应立即同步到画布')
+  assert.equal(store.showTempMarks, false)
+  assert.equal(store.isothermOn, true)
+  assert.equal(store.isothermThreshold, 60)
+
+  await store.load('/tmp/a.jpg')
+  assert.equal(store.palette, 'gray', '加载图片后仍套用默认偏好')
+  assert.equal(store.showTempMarks, false)
+  assert.equal(store.isothermOn, true)
+  assert.equal(store.isothermThreshold, 60)
+})
+
+test('图片 store：导入时套用默认测量参数；默认关闭时保持原行为', async () => {
+  const { meta, b64 } = imageMockBase()
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return meta
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    if (msg.cmd === 'set_emissivity') return { ...meta, emissivity: msg.value }
+    return null
+  })
+
+  // 默认关闭：距离仍传 null，且不触发发射率重算
+  const plain = useImageStore()
+  await plain.load('/tmp/a.jpg')
+  const plainLoad = mock.calls.find((c) => c.cmd === 'load_image')
+  assert.equal(plainLoad.distance, null)
+  assert.equal(mock.calls.some((c) => c.cmd === 'set_emissivity'), false)
+
+  // 开启后：距离在解析阶段覆盖，发射率随后重算一次
+  setActivePinia(createPinia())
+  mock.reset()
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return meta
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    if (msg.cmd === 'set_emissivity') return { ...meta, emissivity: msg.value }
+    return null
+  })
+  const settings = useSettingsStore()
+  settings.setMeasure({ emissivity: 0.92, distance: 3.5, applyOnLoad: true })
+  const store = useImageStore()
+  await store.load('/tmp/a.jpg')
+
+  const loadCall = mock.calls.find((c) => c.cmd === 'load_image')
+  assert.equal(loadCall.distance, 3.5)
+  const emissivityCall = mock.calls.find((c) => c.cmd === 'set_emissivity')
+  assert.equal(emissivityCall.value, 0.92)
+  assert.equal(store.meta.emissivity, 0.92)
+  assert.equal(store.hasImage, true)
+})
+
