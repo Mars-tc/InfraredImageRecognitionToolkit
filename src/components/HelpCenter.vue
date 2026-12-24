@@ -44,10 +44,10 @@ function restartGuide() {
           </ul>
 
           <h3>2. 导入并查看温度</h3>
-          <p>在“图像分析”页点击“导入辐射原图”，或把文件从文件管理器拖入深色画布。移动鼠标可查看像素坐标和温度；右侧可切换伪彩、调整色标、修改发射率与测距。</p>
+          <p>在“图像分析”页点击“导入辐射原图”，或把文件从文件管理器拖入深色画布。移动鼠标可查看像素坐标和温度；右侧可切换伪彩、调整色标、修改发射率与测距。可通过工具栏“上一张 / 下一张”或 ← / → 切换当前照片所在文件夹的 JPG 照片，排序方式在“设置”页调整。</p>
 
           <h3>3. 标记 ROI 并判定缺陷</h3>
-          <p>在画布工具栏选择矩形、多边形、线段或点测温。新增 ROI 后会自动计算最高温、最低温、平均温和温差，并按“阈值设置”给出等级。给 ROI 标记 A/B/C 相别后，可进行三相同部位温差比较。</p>
+          <p>在画布工具栏选择矩形、多边形、线段或点测温。新增 ROI 后会自动计算最高温、最低温、平均温和温差，并按“设置”页中的缺陷判定阈值给出等级。给 ROI 标记 A/B/C 相别后，可进行三相同部位温差比较。</p>
 
           <h3>4. 入库与导出</h3>
           <p>点击“存入台账”保存当前分析结果。需要正式报告时，在“巡检台账”勾选记录并点击“生成缺陷报告”；原图存在时可选择附上缺陷图片。</p>
@@ -88,7 +88,8 @@ function restartGuide() {
             { key: '双击 / Enter / 点击起点', action: '完成多边形或线段绘制' },
             { key: 'Esc', action: '取消当前多边形或线段绘制' },
             { key: '绘制中 Backspace', action: '撤销上一个顶点' },
-            { key: 'Delete / Backspace', action: '删除当前选中的 ROI（输入框聚焦时不触发）' }
+            { key: 'Delete / Backspace', action: '删除当前选中的 ROI（输入框聚焦时不触发）' },
+            { key: '← / →', action: '切换到当前照片所在文件夹的上一张 / 下一张（输入框聚焦时不触发）' }
           ]" size="small" border>
             <el-table-column prop="key" label="操作" width="220" />
             <el-table-column prop="action" label="功能" min-width="320" />
@@ -127,6 +128,7 @@ function restartGuide() {
             <li>Windows：<code>%APPDATA%\com.ir-inspection.tool\ledger.db</code>。</li>
             <li>统信 UOS / Linux：<code>~/.local/share/com.ir-inspection.tool/ledger.db</code>。</li>
             <li>缺陷阈值保存在应用配置目录的 <code>thresholds.json</code>。</li>
+            <li>照片切换排序偏好保存在当前 WebView 的 <code>localStorage</code>。</li>
           </ul>
           <p>多人共用同一台电脑时，台账与使用日志由本机使用者共同查看，不区分账号或自然人。</p>
         </section>

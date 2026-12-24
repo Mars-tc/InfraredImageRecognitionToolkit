@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { useImageStore } from '../stores/image.js'
 import { useRoiStore } from '../stores/roi.js'
 import { useViewStore } from '../stores/view.js'
+import { useSettingsStore } from '../stores/settings.js'
 import { pickImage, pickSave, exportCsv, exportAnnotated, onFileDrop } from '../api/tauri.js'
 import { fmtTemp } from '../utils/format.js'
 import { buildSpotMarks, buildTempMarks } from '../utils/tempMarks.js'
@@ -17,6 +18,7 @@ import LedgerSaveDialog from './LedgerSaveDialog.vue'
 const store = useImageStore()
 const roiStore = useRoiStore()
 const view = useViewStore()
+const settings = useSettingsStore()
 const dragging = ref(false)
 const ledgerOpen = ref(false)
 const emissivityInput = ref(0.95)
@@ -47,11 +49,37 @@ onMounted(() => {
       dragging.value = false
     }
   })
+  window.addEventListener('keydown', onPhotoKeyDown)
 })
 
 onBeforeUnmount(() => {
   if (stopFileDrop) stopFileDrop()
+  window.removeEventListener('keydown', onPhotoKeyDown)
 })
+
+// 排序方式变化后立即刷新当前文件夹顺序并重新定位当前照片
+watch(
+  () => settings.photoSort,
+  () => {
+    if (store.currentPath) store.refreshFolder(store.currentPath)
+  }
+)
+
+// 键盘 ← / → 切换同文件夹照片；输入框、弹窗与引导遮罩打开时不触发
+function onPhotoKeyDown(e) {
+  if (view.activeView !== 'analysis') return
+  if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+  const tag = e.target?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return
+  if (e.target?.closest?.('.el-dialog, .el-overlay, .el-message-box, .el-tour, [role="dialog"]')) return
+  if (e.key === 'ArrowLeft' && store.canPrev && !store.loading) {
+    e.preventDefault()
+    store.prevPhoto()
+  } else if (e.key === 'ArrowRight' && store.canNext && !store.loading) {
+    e.preventDefault()
+    store.nextPhoto()
+  }
+}
 
 // meta 更新后同步工具栏输入框
 watch(
@@ -159,6 +187,21 @@ async function onExportPng() {
   <div class="analysis-view">
     <div class="toolbar">
       <el-button type="primary" :icon="'FolderOpened'" data-guide="import-image" @click="onImport">导入辐射原图</el-button>
+      <div class="photo-nav">
+        <el-button
+          :icon="'ArrowLeft'"
+          :disabled="!store.canPrev || store.loading"
+          title="上一张（←）"
+          @click="store.prevPhoto()"
+        >上一张</el-button>
+        <span class="photo-pos" :title="store.currentPath || ''">{{ store.folderPosition || '--' }}</span>
+        <el-button
+          :icon="'ArrowRight'"
+          :disabled="!store.canNext || store.loading"
+          title="下一张（→）"
+          @click="store.nextPhoto()"
+        >下一张</el-button>
+      </div>
       <el-button :icon="'Download'" :disabled="!store.hasImage" @click="onExportCsv">导出 CSV</el-button>
       <el-button :icon="'Picture'" :disabled="!store.hasImage" @click="onExportPng">导出标注图</el-button>
       <el-button :icon="'Notebook'" :disabled="!store.hasImage" @click="ledgerOpen = true">存入台账</el-button>
@@ -235,6 +278,20 @@ async function onExportPng() {
 
 .toolbar-spacer {
   flex: 1;
+}
+
+.photo-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.photo-pos {
+  min-width: 42px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ip-text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .toolbar-field {

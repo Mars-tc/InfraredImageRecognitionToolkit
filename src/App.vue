@@ -1,12 +1,12 @@
 <script setup>
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Setting, QuestionFilled, DataLine } from '@element-plus/icons-vue'
+import { QuestionFilled } from '@element-plus/icons-vue'
 import AnalysisView from './components/AnalysisView.vue'
 import BatchPanel from './components/BatchPanel.vue'
 import LedgerPanel from './components/LedgerPanel.vue'
 import UsagePanel from './components/UsagePanel.vue'
-import SettingsDialog from './components/SettingsDialog.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
 import HelpCenter from './components/HelpCenter.vue'
 import GuideTour from './components/GuideTour.vue'
 import { useViewStore } from './stores/view.js'
@@ -14,7 +14,6 @@ import { probeBackend, usageRecord } from './api/tauri.js'
 import { markGuideCompleted, shouldShowGuideAutomatically } from './utils/helpProgress.js'
 
 const view = useViewStore()
-const settingsOpen = ref(false)
 const helpOpen = ref(false)
 const guideOpen = ref(false)
 
@@ -57,7 +56,8 @@ const views = [
   { key: 'analysis', label: '图像分析', icon: 'Picture', guide: '' },
   { key: 'batch', label: '批量处理', icon: 'Files', guide: 'batch-view' },
   { key: 'ledger', label: '巡检台账', icon: 'Notebook', guide: 'ledger-view' },
-  { key: 'usage', label: '使用情况', icon: 'DataLine', guide: '' }
+  { key: 'usage', label: '使用情况', icon: 'DataLine', guide: '' },
+  { key: 'settings', label: '设置', icon: 'Setting', guide: '' }
 ]
 
 const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.label ?? '')
@@ -88,10 +88,6 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
         </button>
       </nav>
       <div class="app-header-right">
-        <button type="button" class="nav-btn" @click="settingsOpen = true">
-          <el-icon><Setting /></el-icon>
-          <span>阈值设置</span>
-        </button>
         <button type="button" class="nav-btn" data-guide="help-button" @click="helpOpen = true">
           <el-icon><QuestionFilled /></el-icon>
           <span>使用帮助</span>
@@ -99,7 +95,6 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
         <span class="env-badge">离线环境可用</span>
       </div>
     </header>
-    <SettingsDialog v-model="settingsOpen" />
     <HelpCenter v-model="helpOpen" @restart-guide="restartGuide" />
     <GuideTour
       v-model="guideOpen"
@@ -113,6 +108,7 @@ const viewTitle = computed(() => views.find((v) => v.key === view.activeView)?.l
       <BatchPanel v-show="view.activeView === 'batch'" class="view-pane" />
       <LedgerPanel v-show="view.activeView === 'ledger'" class="view-pane" />
       <UsagePanel v-if="view.activeView === 'usage'" class="view-pane" />
+      <SettingsPanel v-if="view.activeView === 'settings'" class="view-pane" />
     </main>
 
     <footer class="app-status">

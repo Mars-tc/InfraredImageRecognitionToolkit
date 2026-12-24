@@ -110,19 +110,19 @@ UOS20 内网机的安装包由 **GitHub Actions** 在 Debian 10 容器中按 amd
 
 ```
 ├── src/                    # Vue3 前端
-│   ├── api/tauri.js        # 29 个 Tauri IPC 命令封装
+│   ├── api/tauri.js        # 30 个 Tauri IPC 命令封装
 │   ├── stores/             # pinia（7 个）：image/roi/batch/ledger/settings/view/usage
-│   ├── utils/              # palettes（调色板 LUT）/ defects / format / usage / helpProgress /
+│   ├── utils/              # palettes（调色板 LUT）/ defects / format / usage / helpProgress / photoSort /
 │   │                       # mapProjection（GPS 投影）/ roiShape（形状换算）/ tempMarks（极值/测点标注）/
 │   │                       # ledgerDraft（入库草稿）
 │   ├── components/         # AnalysisView/CanvasView/ColorScale/RoiPanel/MetaPanel/
-│   │                       # BatchPanel/MapView/LedgerPanel/ReportDialog/SettingsDialog/
+│   │                       # BatchPanel/MapView/LedgerPanel/ReportDialog/SettingsPanel/
 │   │                       # HelpCenter/GuideTour/UsagePanel/
 │   │                       # RoiCharts/LedgerSaveDialog/BatchLedgerDialog
 │   └── App.vue             # 图像分析 / 批量处理 / 巡检台账 / 使用情况 四视图与帮助入口
 ├── src-tauri/              # Rust 后端
 │   ├── src/
-│   │   ├── main.rs         # 命令注册（29 个）+ 配置初始化与启动记录
+│   │   ├── main.rs         # 命令注册（30 个）+ 配置初始化与启动记录
 │   │   ├── lib.rs          # 模块导出（主 crate 与 backend-tests 共用）
 │   │   ├── commands.rs     # Tauri command 实现
 │   │   ├── thermal.rs      # R-JPEG 解析 + EXIF/XMP（thermal crate + 大疆适配）

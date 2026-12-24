@@ -173,6 +173,151 @@ test('图片 store：加载失败写入可读错误', async () => {
   assert.equal(store.loading, false)
 })
 
+/** 构造 2×2 温度矩阵 base64 与常规 mock 响应 */
+function imageMockBase() {
+  const meta = { width: 2, height: 2, temp_min: 10, temp_max: 13 }
+  const bytes = new Uint8Array(new Float32Array([10, 11, 12, 13]).buffer)
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return { meta, b64: btoa(bin) }
+}
+
+test('设置 store：照片排序默认名称，可切换修改时间并回退非法值', () => {
+  const store = useSettingsStore()
+  assert.equal(store.photoSort, 'name')
+  store.setPhotoSort('mtime')
+  assert.equal(store.photoSort, 'mtime')
+  store.setPhotoSort('unknown')
+  assert.equal(store.photoSort, 'name')
+})
+
+test('图片 store：同文件夹列表、序号与上一张/下一张切换', async () => {
+  const { meta, b64 } = imageMockBase()
+  const folder = [
+    { path: '/tmp/a.jpg', file_name: 'a.jpg' },
+    { path: '/tmp/b.jpg', file_name: 'b.jpg' },
+    { path: '/tmp/c.jpg', file_name: 'c.jpg' }
+  ]
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return { ...meta, path: msg.path }
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    if (msg.cmd === 'list_folder_images') return folder
+    return null
+  })
+  const store = useImageStore()
+  await store.load('/tmp/a.jpg')
+  assert.equal(store.folderImages.length, 3)
+  assert.equal(store.folderPosition, '1/3')
+  assert.equal(store.canPrev, false)
+  assert.equal(store.canNext, true)
+  const listCall = mock.calls.find((c) => c.cmd === 'list_folder_images')
+  assert.equal(listCall.path, '/tmp/a.jpg')
+  assert.equal(listCall.sort, 'name')
+
+  assert.equal(await store.prevPhoto(), false, '首张不能继续向前')
+  assert.equal(mock.calls.filter((c) => c.cmd === 'load_image').length, 1)
+
+  assert.equal(await store.nextPhoto(), true)
+  assert.equal(store.folderPosition, '2/3')
+  assert.equal(store.meta.path, '/tmp/b.jpg')
+  assert.equal(store.canPrev, true)
+  assert.equal(store.canNext, true)
+
+  assert.equal(await store.prevPhoto(), true)
+  assert.equal(store.folderPosition, '1/3')
+
+  await store.nextPhoto()
+  await store.nextPhoto()
+  assert.equal(store.folderPosition, '3/3')
+  assert.equal(store.canNext, false)
+  assert.equal(await store.nextPhoto(), false, '末张不能继续向后')
+  assert.equal(mock.calls.filter((c) => c.cmd === 'load_image').length, 5)
+
+  store.reset()
+  assert.equal(store.folderImages.length, 0)
+  assert.equal(store.folderIndex, -1)
+  assert.equal(store.folderPosition, '')
+  assert.equal(store.canPrev, false)
+  assert.equal(store.canNext, false)
+})
+
+test('图片 store：切换排序后刷新同文件夹顺序', async () => {
+  const { meta, b64 } = imageMockBase()
+  const folder = [
+    { path: '/tmp/a.jpg', file_name: 'a.jpg' },
+    { path: '/tmp/b.jpg', file_name: 'b.jpg' },
+    { path: '/tmp/c.jpg', file_name: 'c.jpg' }
+  ]
+  const byMtime = [folder[2], folder[0], folder[1]]
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return { ...meta, path: msg.path }
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    if (msg.cmd === 'list_folder_images') return msg.sort === 'mtime' ? byMtime : folder
+    return null
+  })
+  const store = useImageStore()
+  const settings = useSettingsStore()
+  await store.load('/tmp/b.jpg')
+  assert.equal(store.folderPosition, '2/3')
+
+  settings.setPhotoSort('mtime')
+  await store.refreshFolder(store.currentPath)
+  const listCalls = mock.calls.filter((c) => c.cmd === 'list_folder_images')
+  assert.equal(listCalls.at(-1).sort, 'mtime')
+  assert.equal(store.folderPosition, '3/3')
+  assert.equal(store.meta.path, '/tmp/b.jpg', '仅刷新列表，不重新加载当前照片')
+  assert.equal(mock.calls.filter((c) => c.cmd === 'load_image').length, 1)
+})
+
+test('图片 store：同文件夹列表读取失败不影响图片加载', async () => {
+  const { meta, b64 } = imageMockBase()
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') return meta
+    if (msg.cmd === 'get_temps') return b64
+    if (msg.cmd === 'image_extrema') return { max: 13, min: 10, max_pos: [1, 1], min_pos: [0, 0] }
+    if (msg.cmd === 'list_folder_images') throw '目录不可读'
+    return null
+  })
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    const store = useImageStore()
+    await store.load('/tmp/a.jpg')
+    assert.equal(store.hasImage, true)
+    assert.equal(store.error, '')
+    assert.equal(store.folderImages.length, 0)
+    assert.equal(store.folderIndex, -1)
+    assert.equal(store.folderPosition, '')
+    assert.equal(store.canPrev, false)
+    assert.equal(store.canNext, false)
+  } finally {
+    console.error = originalError
+  }
+})
+
+test('图片 store：加载失败仍保留同文件夹列表', async () => {
+  const folder = [
+    { path: '/tmp/a.jpg', file_name: 'a.jpg' },
+    { path: '/tmp/b.jpg', file_name: 'b.jpg' },
+    { path: '/tmp/c.jpg', file_name: 'c.jpg' }
+  ]
+  mock.setHandler((msg) => {
+    if (msg.cmd === 'load_image') throw '普通预览图无热数据'
+    if (msg.cmd === 'list_folder_images') return folder
+    return null
+  })
+  const store = useImageStore()
+  await store.load('/tmp/b.jpg')
+  assert.equal(store.hasImage, false)
+  assert.equal(store.error, '普通预览图无热数据')
+  assert.equal(store.folderPosition, '2/3')
+  assert.equal(store.canPrev, true)
+  assert.equal(store.canNext, true)
+  assert.equal(store.loading, false)
+})
+
 test('台账 store：查询、筛选与增删改', async () => {
   const records = [{ id: 1, tower_no: 'T1' }]
   mock.setHandler((msg) => {

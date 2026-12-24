@@ -106,6 +106,11 @@ export function loadImage(path, distance = null) {
   return safeInvoke('load_image', { path, distance })
 }
 
+/** 列出指定照片所在文件夹内的全部 JPG/JPEG（不递归；sort: 'name' | 'mtime'） */
+export function listFolderImages(path, sort = 'name') {
+  return safeInvoke('list_folder_images', { path, sort })
+}
+
 /** 获取温度矩阵（base64 f32 小端）并解码为 Float32Array */
 export async function getTemps() {
   const b64 = await invoke('get_temps')

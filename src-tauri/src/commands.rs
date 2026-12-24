@@ -89,6 +89,15 @@ pub fn load_image(
     Ok(meta)
 }
 
+/// 列出指定照片所在文件夹内的全部 JPG/JPEG（不递归；sort: name / mtime）
+#[tauri::command]
+pub fn list_folder_images(
+    path: String,
+    sort: Option<String>,
+) -> AppResult<Vec<batch::FolderImage>> {
+    batch::list_folder_images(&path, sort.as_deref().unwrap_or("name"))
+}
+
 /// F2：获取温度矩阵（base64 编码的 f32 小端字节流，长度 w×h×4）
 #[tauri::command]
 pub fn get_temps(state: State<'_, AppState>) -> AppResult<String> {

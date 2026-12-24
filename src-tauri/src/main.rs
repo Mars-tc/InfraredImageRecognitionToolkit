@@ -23,6 +23,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             load_image,
+            list_folder_images,
             get_temps,
             get_dimensions,
             set_emissivity,

@@ -1,14 +1,19 @@
-// 当前图片状态：温度矩阵、元数据、调色板与色标、缩放平移
+// 当前图片状态：温度矩阵、元数据、调色板与色标、缩放平移、同文件夹切换
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import * as api from '../api/tauri.js'
 import { buildLut } from '../utils/palettes.js'
+import { useSettingsStore } from './settings.js'
 
 export const useImageStore = defineStore('image', () => {
+  const settings = useSettingsStore()
   const meta = ref(null)
   const temps = ref(null) // Float32Array（行主序 w×h）
   const width = ref(0)
   const height = ref(0)
+  const currentPath = ref('') // 最近一次尝试加载的路径
+  const folderImages = ref([]) // 同文件夹 JPG 列表 [{ path, file_name }]
+  const folderIndex = ref(-1) // 当前照片在列表中的下标（-1 表示未定位）
 
   const palette = ref('iron')
   const scaleMin = ref(null) // null = 自动（用矩阵实际范围）
@@ -34,6 +39,14 @@ export const useImageStore = defineStore('image', () => {
   )
   const effectiveMax = computed(() =>
     scaleMax.value !== null ? scaleMax.value : meta.value?.temp_max ?? 1
+  )
+
+  const folderPosition = computed(() =>
+    folderIndex.value >= 0 ? `${folderIndex.value + 1}/${folderImages.value.length}` : ''
+  )
+  const canPrev = computed(() => folderIndex.value > 0)
+  const canNext = computed(
+    () => folderIndex.value >= 0 && folderIndex.value < folderImages.value.length - 1
   )
 
   function tempAt(x, y) {
@@ -67,9 +80,37 @@ export const useImageStore = defineStore('image', () => {
     isothermOn.value = !isothermOn.value
   }
 
+  // 路径末段（兼容 Windows 反斜杠与 POSIX 斜杠）
+  function baseName(path) {
+    return String(path || '').split(/[\\/]/).pop() || ''
+  }
+
+  // 在当前文件夹列表中定位照片：优先精确路径，找不到时按文件名忽略大小写兜底
+  function locateFolderIndex(path) {
+    const exact = folderImages.value.findIndex((it) => it.path === path)
+    if (exact >= 0) return exact
+    const name = baseName(path).toLowerCase()
+    return folderImages.value.findIndex(
+      (it) => String(it.file_name || baseName(it.path)).toLowerCase() === name
+    )
+  }
+
+  // 刷新同文件夹列表；失败时静默降级，不阻断图片加载
+  async function refreshFolder(path) {
+    try {
+      const list = await api.listFolderImages(path, settings.photoSort)
+      folderImages.value = Array.isArray(list) ? list : []
+    } catch (e) {
+      folderImages.value = []
+      console.error('读取同文件夹照片失败', e)
+    }
+    folderIndex.value = locateFolderIndex(path)
+  }
+
   async function load(path, distance = null) {
     loading.value = true
     error.value = ''
+    currentPath.value = path
     try {
       const m = await api.loadImage(path, distance)
       meta.value = m
@@ -90,8 +131,27 @@ export const useImageStore = defineStore('image', () => {
       temps.value = null
       extrema.value = null
     } finally {
+      // 无论加载成功与否都刷新列表：切到非辐射图时仍可继续切走
+      await refreshFolder(path)
       loading.value = false
     }
+  }
+
+  // 按当前文件夹顺序切换照片：delta = -1 上一张，+1 下一张
+  async function stepPhoto(delta) {
+    if (loading.value) return false
+    const target = folderIndex.value + delta
+    if (folderIndex.value < 0 || target < 0 || target >= folderImages.value.length) return false
+    await load(folderImages.value[target].path)
+    return true
+  }
+
+  async function prevPhoto() {
+    return stepPhoto(-1)
+  }
+
+  async function nextPhoto() {
+    return stepPhoto(1)
   }
 
   // 开发/自验钩子：URL 带 ?img=绝对路径 或 vite 环境变量 VITE_AUTO_LOAD_IMG 时自动加载
@@ -152,15 +212,20 @@ export const useImageStore = defineStore('image', () => {
     error.value = ''
     hover.value = null
     extrema.value = null
+    currentPath.value = ''
+    folderImages.value = []
+    folderIndex.value = -1
   }
 
   return {
     meta, temps, width, height,
+    currentPath, folderImages, folderIndex, folderPosition, canPrev, canNext,
     palette, scaleMin, scaleMax, zoom, panX, panY,
     loading, error, hover, extrema, showTempMarks,
     isothermOn, isothermThreshold, lut, hasImage, effectiveMin, effectiveMax,
     tempAt, load, setPalette, setScale, autoScale,
     changeEmissivity, changeDistance, setHover, clearHover, reset, autoLoadFromUrl,
-    refreshExtrema, toggleTempMarks, setIsotherm, toggleIsotherm
+    refreshExtrema, toggleTempMarks, setIsotherm, toggleIsotherm,
+    refreshFolder, stepPhoto, prevPhoto, nextPhoto
   }
 })

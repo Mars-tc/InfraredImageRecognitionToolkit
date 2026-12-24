@@ -3,6 +3,7 @@
 //! 文档风险 #5：解析放 spawn_blocking 线程执行，避免卡死 Webview。
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::Serialize;
 
@@ -26,6 +27,13 @@ pub struct BatchItem {
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub datetime: Option<String>,
+}
+
+/// 同文件夹照片条目（供分析页上一张/下一张切换）
+#[derive(Debug, Serialize, Clone)]
+pub struct FolderImage {
+    pub path: String,
+    pub file_name: String,
 }
 
 /// 批量汇总
@@ -65,6 +73,43 @@ pub fn scan_folder(dir: &Path, recursive: bool) -> AppResult<Vec<PathBuf>> {
     }
     out.sort();
     Ok(out)
+}
+
+/// 列出指定照片所在文件夹内的全部 JPG/JPEG（不递归子文件夹）。
+/// sort: "name" 按文件名升序（默认）；"mtime" 按修改时间从旧到新，时间相同按文件名升序。
+pub fn list_folder_images(file_path: &str, sort: &str) -> AppResult<Vec<FolderImage>> {
+    let p = Path::new(file_path);
+    let dir = p
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let files = scan_folder(dir, false)?;
+    let mut images: Vec<FolderImage> = files
+        .into_iter()
+        .map(|path| FolderImage {
+            file_name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            path: path.to_string_lossy().into_owned(),
+        })
+        .collect();
+    if sort == "mtime" {
+        // 先一次性读取修改时间再排序，避免比较器内重复访问磁盘；
+        // 读取失败（文件并发被删等）按 UNIX_EPOCH 处理，不中断整个列表。
+        let mut keyed: Vec<(SystemTime, FolderImage)> = images
+            .into_iter()
+            .map(|img| {
+                let modified = std::fs::metadata(&img.path)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(SystemTime::UNIX_EPOCH);
+                (modified, img)
+            })
+            .collect();
+        keyed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.file_name.cmp(&b.1.file_name)));
+        images = keyed.into_iter().map(|(_, img)| img).collect();
+    }
+    Ok(images)
 }
 
 /// 进度事件步长：约 1% 一次（最多约 200 次），小目录至少每张一次
@@ -191,6 +236,68 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("创建测试目录");
         dir
+    }
+
+    /// 将文件修改时间设置为 UNIX_EPOCH 之后的指定秒数
+    fn set_mtime(path: &Path, secs: u64) {
+        let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(t)
+            .unwrap();
+    }
+
+    #[test]
+    fn list_folder_images_sorts_by_name_and_mtime() {
+        let dir = scratch("folder_sort");
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let a = dir.join("a.jpg");
+        let b = dir.join("b.JPG");
+        let c = dir.join("c.jpg");
+        std::fs::write(&a, b"x").unwrap();
+        std::fs::write(&b, b"x").unwrap();
+        std::fs::write(&c, b"x").unwrap();
+        std::fs::write(dir.join("d.png"), b"x").unwrap();
+        std::fs::write(sub.join("e.jpg"), b"x").unwrap();
+        set_mtime(&a, 3000);
+        set_mtime(&b, 1000);
+        set_mtime(&c, 2000);
+
+        let path = a.to_str().unwrap();
+        let names = |items: Vec<FolderImage>| -> Vec<String> {
+            assert!(items
+                .iter()
+                .all(|it| Path::new(&it.path).is_file()));
+            items.into_iter().map(|it| it.file_name).collect()
+        };
+
+        assert_eq!(
+            names(list_folder_images(path, "name").unwrap()),
+            vec!["a.jpg", "b.JPG", "c.jpg"],
+            "名称排序：非递归、大小写扩展名均包含、排除 png"
+        );
+        assert_eq!(
+            names(list_folder_images(path, "mtime").unwrap()),
+            vec!["b.JPG", "c.jpg", "a.jpg"],
+            "修改时间排序：旧 → 新"
+        );
+        assert_eq!(
+            names(list_folder_images(path, "bogus").unwrap()),
+            vec!["a.jpg", "b.JPG", "c.jpg"],
+            "未知排序值回退文件名顺序"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn list_folder_images_errors_for_missing_folder() {
+        let dir = scratch("folder_missing");
+        let missing = dir.join("not_exist").join("a.jpg");
+        assert!(list_folder_images(missing.to_str().unwrap(), "name").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

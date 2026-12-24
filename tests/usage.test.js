@@ -14,6 +14,12 @@ import {
   markGuideCompleted,
   shouldShowGuideAutomatically
 } from '../src/utils/helpProgress.js'
+import {
+  PHOTO_SORT_KEY,
+  normalizePhotoSort,
+  readPhotoSort,
+  savePhotoSort
+} from '../src/utils/photoSort.js'
 
 function memoryStorage(initial = {}) {
   const data = new Map(Object.entries(initial))
@@ -95,6 +101,30 @@ test('首次引导在未完成时展示，关闭/完成后不再自动展示', (
   assert.equal(shouldShowGuideAutomatically(storage), false)
   assert.equal(clearGuideCompleted(storage), true)
   assert.equal(shouldShowGuideAutomatically(storage), true)
+})
+
+test('照片排序偏好：读取、保存、非法值回退与存储异常兜底', () => {
+  const storage = memoryStorage()
+  assert.equal(readPhotoSort(storage), 'name', '未设置时默认按文件名')
+  assert.equal(normalizePhotoSort('bogus'), 'name')
+  assert.equal(savePhotoSort('mtime', storage), true)
+  assert.equal(storage.getItem(PHOTO_SORT_KEY), 'mtime')
+  assert.equal(readPhotoSort(storage), 'mtime')
+  assert.equal(savePhotoSort('bogus', storage), true)
+  assert.equal(readPhotoSort(storage), 'name', '非法值应回退为按文件名')
+
+  const broken = {
+    getItem() {
+      throw new Error('denied')
+    },
+    setItem() {
+      throw new Error('denied')
+    }
+  }
+  assert.equal(readPhotoSort(broken), 'name')
+  assert.equal(savePhotoSort('mtime', broken), false)
+  assert.equal(readPhotoSort(null), 'name')
+  assert.equal(savePhotoSort('mtime', null), false)
 })
 
 test('存储不可用时不自动弹出引导，也不阻断手动标记', () => {

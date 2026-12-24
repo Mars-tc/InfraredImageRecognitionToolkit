@@ -38,6 +38,9 @@ window.__TAURI_IPC__ = (msg) => {
     if (cmd === 'load_image') {
       const { temps, ...meta } = window.__MOCK_SAMPLE__;
       ok(meta);
+    } else if (cmd === 'list_folder_images') {
+      const s = window.__MOCK_SAMPLE__;
+      ok([{ path: s.path, file_name: s.file_name }]);
     } else if (cmd === 'get_temps') {
       const t = await ensureTemps();
       const bytes = new Uint8Array(t.buffer, 0, t.length * 4);
